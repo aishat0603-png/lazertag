@@ -6,9 +6,8 @@
 <title>Лазертаг во дворе</title> 
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
-  addEventListener("error",e=>alert(e.message));
-addEventListener("unhandledrejection",e=>alert(e.reason));
-*{box-sizing:border-box;margin:0}
+
+
 body{background:#10233f;color:#fff;font:16px system-ui,sans-serif;height:100dvh;overflow:hidden}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
 #menu{padding:40px 24px;display:flex;flex-direction:column;gap:14px;max-width:420px;margin:auto}
@@ -43,6 +42,8 @@ button{background:#ffd23f;color:#10233f;border-color:#ffd23f;font-weight:700}
   <div class="bar" id="bot"><div id="list"></div><button id="fire">Огонь</button></div>
 </div>
 <script>
+  addEventListener("error",e=>alert(e.message));
+addEventListener("unhandledrejection",e=>alert(e.reason));
 const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
 const me={id:crypto.randomUUID(),name:"",hp:100,score:0,pos:null};
 const players=new Map();
