@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Лазертаг во дворе</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0}
+body{background:#10233f;color:#fff;font:16px system-ui,sans-serif;height:100dvh;overflow:hidden}
+video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
+#menu{padding:40px 24px;display:flex;flex-direction:column;gap:14px;max-width:420px;margin:auto}
+h1{font-size:40px;line-height:1;color:#ffd23f}
+input,button{font:inherit;padding:14px;border-radius:8px;border:2px solid #fff;background:#10233f;color:#fff}
+button{background:#ffd23f;color:#10233f;border-color:#ffd23f;font-weight:700}
+#game{display:none}
+.bar{position:fixed;left:0;right:0;padding:12px 16px;background:#10233fcc}
+#top{top:0;padding-top:calc(12px + env(safe-area-inset-top))}
+#bot{bottom:0;padding-bottom:calc(12px + env(safe-area-inset-bottom));display:grid;gap:8px}
+#aim{position:fixed;top:50%;left:50%;width:110px;height:110px;margin:-55px;border:3px solid #fff;border-radius:50%}
+#aim.lock{border-color:#ff4d5e;border-width:8px}
+#aim:after{content:"";position:absolute;inset:0;margin:auto;width:8px;height:8px;background:currentColor;border-radius:50%}
+#flash{position:fixed;inset:0;background:#ff4d5e;opacity:0;pointer-events:none}
+#fire{padding:20px;font-size:22px}
+</style>
+</head>
+<body>
+<div id="menu">
+  <h1>Лазертаг во дворе</h1>
+  <p>Наводите камеру на игрока и стреляйте. Дальность 50 метров. Играйте только с друзьями, вдали от дорог.</p>
+  <input id="nick" placeholder="Ваше имя" maxlength="16">
+  <input id="room" placeholder="Код комнаты (общий для друзей)" maxlength="24">
+  <p>Ваши координаты получают все, кто знает код комнаты. Придумайте длинный код.</p>
+  <button id="start">Войти в игру</button>
+  <p id="err" role="alert"></p>
+</div>
+<div id="game">
+  <video id="cam" autoplay playsinline muted></video>
+  <div id="aim"></div><div id="flash"></div>
+  <div class="bar" id="top"><div id="stat"></div><div id="net">Подключение…</div></div>
+  <div class="bar" id="bot"><div id="list"></div><button id="fire">Огонь</button></div>
+</div>
+<script>
+const $=id=>document.getElementById(id), enc=new TextEncoder(), dec=new TextDecoder();
+const me={id:crypto.randomUUID(),name:"",hp:100,score:0,pos:null};
+const players=new Map();
+let heading=null,key,topic,client,target=null,deadUntil=0,lastShot=0,note="";
+
+const sha=s=>crypto.subtle.digest("SHA-256",enc.encode(s));
+async function send(m){
+  if(!client?.connected)return;
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const data=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv},key,enc.encode(JSON.stringify(m))));
+  const out=new Uint8Array(12+data.length);out.set(iv);out.set(data,12);
+  client.publish(topic,out);
+}
+async function receive(_,buf){
+  let m;
+  try{m=JSON.parse(dec.decode(await crypto.subtle.decrypt({name:"AES-GCM",iv:buf.slice(0,12)},key,buf.slice(12))))}catch{return}
+  if(m.id===me.id)return;
+  if(m.t==="pos")players.set(m.id,{...m,seen:Date.now()});
+  if(m.t==="hit"&&m.to===me.id&&me.hp>0){
+    me.hp-=25;flash();navigator.vibrate?.(200);
+    if(me.hp<=0){deadUntil=Date.now()+10000;send({t:"kill",id:me.id,to:m.id});note="Вас выбил "+m.name}
+  }
+  if(m.t==="kill"&&m.to===me.id){me.score++;note="Вы выбили игрока!"}
+}
+function flash(){$("flash").style.opacity=.6;setTimeout(()=>$("flash").style.opacity=0,200)}
+
+function geo(a,b){
+  const r=Math.PI/180,y=(b.lat-a.lat)*111320,x=(b.lon-a.lon)*111320*Math.cos(a.lat*r);
+  return {dist:Math.hypot(x,y),dir:(Math.atan2(x,y)/r+360)%360};
+}
+function orient(e){
+  if(e.webkitCompassHeading!=null){heading=e.webkitCompassHeading;return}
+  if(!e.absolute||e.alpha==null)return;
+  const r=Math.PI/180,a=e.alpha*r,b=e.beta*r,g=e.gamma*r;
+  const x=-Math.cos(a)*Math.sin(g)-Math.sin(a)*Math.sin(b)*Math.cos(g);
+  const y=-Math.sin(a)*Math.sin(g)+Math.cos(a)*Math.sin(b)*Math.cos(g);
+  heading=(Math.atan2(x,y)/r+360)%360;
+}
+function tick(){
+  if(me.hp<=0&&Date.now()>deadUntil){me.hp=100;note="Вы снова в игре"}
+  target=null;let best=999,lines=[];
+  for(const [id,p] of players){
+    if(Date.now()-p.seen>10000){players.delete(id);continue}
+    if(!me.pos)continue;
+    const g=geo(me.pos,p.pos);
+    const diff=heading==null?null:((g.dir-heading+540)%360)-180;
+    const side=diff==null?"":Math.abs(diff)<25?"прямо":diff>0?"правее":"левее";
+    lines.push(`${p.name}: ${Math.round(g.dist)} м ${side}${p.hp>0?"":" (выбыл)"}`);
+    const tol=Math.min(45,Math.max(20,Math.atan2(me.pos.acc,g.dist)*180/Math.PI));
+    if(p.hp>0&&g.dist<=50&&diff!=null&&Math.abs(diff)<=tol&&Math.abs(diff)<best){best=Math.abs(diff);target=id}
+  }
+  $("aim").className=target?"lock":"";
+  $("stat").textContent=`Здоровье ${Math.max(0,me.hp)}, очки ${me.score}. ${note}`;
+  $("list").textContent=lines.join(" | ")||"Других игроков пока нет";
+  $("net").textContent=!client?.connected?"Нет связи с сервером":!me.pos?"Жду GPS…":heading==null?"Жду компас… Поводите телефоном восьмёркой":`GPS ±${Math.round(me.pos.acc)} м`;
+}
+$("fire").onclick=()=>{
+  if(me.hp<=0||Date.now()-lastShot<1000)return;
+  lastShot=Date.now();navigator.vibrate?.(40);
+  note=target?"Попадание!":"Мимо";
+  if(target)send({t:"hit",id:me.id,to:target,name:me.name});
+};
+$("start").onclick=async()=>{
+  me.name=$("nick").value.trim();const room=$("room").value.trim();
+  if(!me.name||room.length<6){$("err").textContent="Введите имя и код не короче 6 символов.";return}
+  try{
+    const D=window.DeviceOrientationEvent;
+    if(D?.requestPermission&&await D.requestPermission()!=="granted")throw new Error("нет доступа к компасу");
+    $("cam").srcObject=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+    key=await crypto.subtle.importKey("raw",await sha("key:"+room),"AES-GCM",false,["encrypt","decrypt"]);
+    topic="yardtag/"+[...new Uint8Array(await sha("topic:"+room))].map(b=>b.toString(16).padStart(2,"0")).join("");
+  }catch(e){$("err").textContent="Не получилось запустить: "+e.message+". Разрешите камеру и датчики и откройте по https.";return}
+  addEventListener("deviceorientationabsolute",orient);
+  addEventListener("deviceorientation",orient);
+  navigator.geolocation.watchPosition(
+    p=>me.pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy},
+    ()=>note="Включите геолокацию для этого сайта",{enableHighAccuracy:true});
+  client=mqtt.connect("wss://broker.emqx.io:8084/mqtt");
+  client.on("connect",()=>client.subscribe(topic));
+  client.on("message",receive);
+  setInterval(()=>me.pos&&send({t:"pos",id:me.id,name:me.name,hp:me.hp,pos:me.pos}),1000);
+  setInterval(tick,200);
+  $("menu").style.display="none";$("game").style.display="block";
+  navigator.wakeLock?.request("screen").catch(()=>{});
+};
+</script>
+</body>
+</html>
