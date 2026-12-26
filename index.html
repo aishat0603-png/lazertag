@@ -127,6 +127,7 @@ $("start").onclick=async()=>{
   setInterval(()=>me.pos&&send({t:"pos",id:me.id,name:me.name,hp:me.hp,pos:me.pos}),1000);
   setInterval(tick,200);
   $("menu").style.display="none";$("game").style.display="block";
+  $("cam").play().catch(e=>alert("Камера: "+e.message));
   navigator.wakeLock?.request("screen").catch(()=>{});
 };
 </script>
