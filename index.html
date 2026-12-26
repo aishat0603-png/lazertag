@@ -3,9 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Лазертаг во дворе</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/mqtt/5.10.1/mqtt.min.js"></script>
+<title>Лазертаг во дворе</title> 
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
+  addEventListener("error",e=>alert(e.message));
+addEventListener("unhandledrejection",e=>alert(e.reason));
 *{box-sizing:border-box;margin:0}
 body{background:#10233f;color:#fff;font:16px system-ui,sans-serif;height:100dvh;overflow:hidden}
 video{position:fixed;inset:0;width:100%;height:100%;object-fit:cover}
